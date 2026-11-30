@@ -50,7 +50,7 @@ spec:
           # can be revoked alone. Optional: a missing key leaves the app running,
           # only untraced in the cloud. The other WIZELENS_* are in backend-config.
           env:
-            - name: WIZELENS_HUB_TOKEN
+            - name: WIZELENS_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: backend-secrets

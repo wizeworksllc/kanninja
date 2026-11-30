@@ -64,14 +64,14 @@ instead of looking like credentials that need rotating.
 
 The backend, frontend and MCP remote send traces to WizeLens Cloud
 (`app.wizelens.com`, project `kanninja`), send-only: with `NODE_ENV=production`
-the add-on serves no dashboard or read API. The switch and the hub are in
+the add-on serves no dashboard or read API. The switch and the endpoint are in
 [`../k8s/configmap.yaml`](../k8s/configmap.yaml) (`WIZELENS_ENABLED`,
-`WIZELENS_HUB`, `WIZELENS_SAMPLE_RATE`).
+`WIZELENS_ENDPOINT`, `WIZELENS_SAMPLE_RATE`).
 
 Each app has its own ingest key (`wl_ik_…`), so one can be revoked without the
 others. The vault name is `wizelens-key-<app>`; the workflow writes it into
 that app's own Secret as `WIZELENS_KEY_<APP>`, and the Deployment maps it to
-`WIZELENS_HUB_TOKEN`:
+`WIZELENS_TOKEN`:
 
 ```bash
 az keyvault secret set --vault-name kv-kanninja-prod-cus --name wizelens-key-backend --value <wl_ik_…>
