@@ -3,8 +3,8 @@
 //
 // On in development, with its dashboard at http://localhost:3001/_wizelens.
 // In production it runs only with WIZELENS_ENABLED=true (k8s/configmap.yaml),
-// and then it is SEND-ONLY: traces go to WIZELENS_HUB (WizeLens Cloud) with
-// WIZELENS_HUB_TOKEN, sampled by WIZELENS_SAMPLE_RATE, and `/_wizelens` serves
+// and then it is SEND-ONLY: traces go to WIZELENS_ENDPOINT (WizeLens Cloud) with
+// WIZELENS_TOKEN, sampled by WIZELENS_SAMPLE_RATE, and `/_wizelens` serves
 // no dashboard or read API. Off in tests and everywhere else.
 //
 // SQL: every query of the app's Drizzle client (src/db/index.ts, on postgres.js),
@@ -15,7 +15,7 @@
 // index.ts imports this module FIRST, so the HTTP and fetch hooks are in place
 // before any other module makes a client.
 
-import { createWizeLens, instrumentDrizzle, wizelensFastify, type WizeLens } from '@wizeworks/lens-node';
+import { createWizeLens, instrumentDrizzle, wizeLensFastify, type WizeLens } from '@wizeworks/lens-node';
 import { env } from '../config/env.js';
 import { db } from '../db/index.js';
 
@@ -23,11 +23,11 @@ const enabled = env.NODE_ENV === 'development' || process.env.WIZELENS_ENABLED =
 
 function start(): WizeLens {
   try {
-    return createWizeLens({ serviceName: 'kanninja-backend', enabled });
+    return createWizeLens({ service: 'kanninja-backend', enabled });
   } catch (err) {
     // Tracing is not worth an outage: log it and run untraced.
     console.warn('[wizelens] tracing did not start', err);
-    return createWizeLens({ serviceName: 'kanninja-backend', enabled: false });
+    return createWizeLens({ service: 'kanninja-backend', enabled: false });
   }
 }
 
@@ -45,4 +45,4 @@ export const wizelens = start();
 traceDb(wizelens);
 
 /** Fastify plugin. Register before every other plugin so its span wraps them all. */
-export const wizelensPlugin = wizelensFastify(wizelens);
+export const wizelensPlugin = wizeLensFastify(wizelens);

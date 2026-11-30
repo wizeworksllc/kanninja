@@ -4,7 +4,7 @@
 // route handler, and fetch spans inside it; calls to the API join the same
 // trace. On in development (dashboard at /_wizelens on this app). In production
 // only with WIZELENS_ENABLED=true (k8s/configmap.yaml), and then SEND-ONLY:
-// traces go to WIZELENS_HUB with WIZELENS_HUB_TOKEN, and `/_wizelens` serves
+// traces go to WIZELENS_ENDPOINT with WIZELENS_TOKEN, and `/_wizelens` serves
 // nothing but the browser span intake.
 //
 // Node.js runtime only: the add-on needs node:http. A failure to start is
@@ -20,7 +20,7 @@ export async function register() {
     if (process.env.NEXT_RUNTIME === 'nodejs' && ENABLED) {
         try {
             const { registerWizeLens } = await import('@wizeworks/lens-node/next');
-            registerWizeLens({ serviceName: 'kanninja-frontend', enabled: true });
+            registerWizeLens({ service: 'kanninja-frontend', enabled: true });
         } catch (err) {
             console.warn('[wizelens] tracing did not start', err);
         }

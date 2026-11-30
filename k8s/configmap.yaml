@@ -64,10 +64,10 @@ data:
   PUBLIC_API_URL: "https://api.kanninja.com"
   # WizeLens: send-only tracing to WizeLens Cloud. With NODE_ENV=production the
   # add-on serves no dashboard or read API; it only sends, a quarter of traces.
-  # The ingest key is this app's own WIZELENS_KEY_*, mapped to WIZELENS_HUB_TOKEN
+  # The ingest key is this app's own WIZELENS_KEY_*, mapped to WIZELENS_TOKEN
   # in its Deployment. Set WIZELENS_ENABLED to "false" to turn tracing off.
   WIZELENS_ENABLED: "true"
-  WIZELENS_HUB: "https://app.wizelens.com"
+  WIZELENS_ENDPOINT: "https://app.wizelens.com"
   WIZELENS_SAMPLE_RATE: "0.25"
 ---
 apiVersion: v1
@@ -81,10 +81,10 @@ data:
   PORT: "3000"
   # WizeLens: send-only tracing to WizeLens Cloud. With NODE_ENV=production the
   # add-on serves no dashboard or read API; it only sends, a quarter of traces.
-  # The ingest key is this app's own WIZELENS_KEY_*, mapped to WIZELENS_HUB_TOKEN
+  # The ingest key is this app's own WIZELENS_KEY_*, mapped to WIZELENS_TOKEN
   # in its Deployment. Set WIZELENS_ENABLED to "false" to turn tracing off.
   WIZELENS_ENABLED: "true"
-  WIZELENS_HUB: "https://app.wizelens.com"
+  WIZELENS_ENDPOINT: "https://app.wizelens.com"
   WIZELENS_SAMPLE_RATE: "0.25"
 ---
 apiVersion: v1
@@ -101,8 +101,8 @@ data:
   CONSENT_BASE_URL: "https://kanninja.com/oauth/consent"
   # WizeLens: send-only tracing to WizeLens Cloud. With NODE_ENV=production the
   # add-on serves no dashboard or read API; it only sends, a quarter of traces.
-  # The ingest key is this app's own WIZELENS_KEY_*, mapped to WIZELENS_HUB_TOKEN
+  # The ingest key is this app's own WIZELENS_KEY_*, mapped to WIZELENS_TOKEN
   # in its Deployment. Set WIZELENS_ENABLED to "false" to turn tracing off.
   WIZELENS_ENABLED: "true"
-  WIZELENS_HUB: "https://app.wizelens.com"
+  WIZELENS_ENDPOINT: "https://app.wizelens.com"
   WIZELENS_SAMPLE_RATE: "0.25"
