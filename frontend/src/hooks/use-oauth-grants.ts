@@ -6,10 +6,11 @@ import { useToast } from '@/providers/ToastProvider';
 import { getToastErrorMessage } from '@/lib/toast-errors';
 
 export interface OAuthGrant {
-  client_id: string;
+  id: string;
   client_name: string;
-  scopes: string[];
+  permissions: string[];
   authorized_at: string;
+  last_used_at: string | null;
 }
 
 export function useOAuthGrants() {
@@ -27,8 +28,8 @@ export function useRevokeOAuthGrant() {
   const toast = useToast();
 
   return useMutation({
-    mutationFn: (clientId: string) =>
-      api.delete(`/api/v1/oauth/grants/${encodeURIComponent(clientId)}`),
+    mutationFn: (id: string) =>
+      api.delete(`/api/v1/oauth/grants/${encodeURIComponent(id)}`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['oauth-grants'] });
       toast.success('Agent disconnected.');

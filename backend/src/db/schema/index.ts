@@ -13,3 +13,4 @@ export * from './api-keys';
 export * from './integrations';
 export * from './stripe-events';
 export * from './oauth';
+export * from './auth-oauth';

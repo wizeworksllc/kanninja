@@ -109,5 +109,4 @@ and `envFrom` both `backend-secrets` and `backend-config`.
 - [`migration-runbook.md`](./migration-runbook.md) — the Clerk → Better Auth and
   Supabase → Azure data migration, including the drizzle re-baseline
 - [`../k8s/README.md`](../k8s/README.md) — manifests, ConfigMaps, Secrets
-- [`mcp-phase-2b-hosted-remote.md`](./mcp-phase-2b-hosted-remote.md) — the MCP
-  OAuth design
+- [`mcp-sign-in.md`](./mcp-sign-in.md) — how agents sign in, and what they may do

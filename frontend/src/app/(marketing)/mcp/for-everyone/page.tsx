@@ -224,9 +224,8 @@ export default function McpForEveryonePage() {
                             <span className="italic text-primary">you allow.</span>
                         </h2>
                         <p className="mt-8 text-lg leading-relaxed text-base-content/70">
-                            When you connect, you grant the agent access to your account &mdash;
-                            same access you have. Anything you can see, it can see. Nothing
-                            else.
+                            The agent reads the boards you can see. Nothing else. Changing
+                            them is a separate box, and you tick it &mdash; or don&rsquo;t.
                         </p>
                         <p className="mt-6 text-lg leading-relaxed text-base-content/70">
                             You can revoke access from settings any time. The agent

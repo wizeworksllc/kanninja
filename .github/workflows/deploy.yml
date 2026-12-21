@@ -61,6 +61,15 @@ jobs:
     verify:
         name: Lint, typecheck & test
         runs-on: ubuntu-latest
+        services:
+            postgres:
+                image: postgres:16-alpine
+                env:
+                    POSTGRES_PASSWORD: test
+                ports: ['5432:5432']
+                options: >-
+                    --health-cmd "pg_isready -U postgres"
+                    --health-interval 5s --health-timeout 5s --health-retries 10
         steps:
             - uses: actions/checkout@v4
             - uses: pnpm/action-setup@v4
@@ -92,6 +101,11 @@ jobs:
             # `pnpm -r run test` is a no-op in packages without a test script,
             # so this is backend's vitest suite today.
             - run: pnpm test
+            # Agent sign-in end to end, with the official MCP client: the API and
+            # the MCP server really run, on a database the test makes itself.
+            - run: pnpm --filter @kanninja/backend test:integration
+              env:
+                  TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/postgres
             # Lint gates the deploy from here on. It could not before: the
             # frontend had no flat config of its own, so `next lint` fell back
             # to the workspace one, found no Next.js plugins, and errored on

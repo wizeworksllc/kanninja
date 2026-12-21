@@ -29,7 +29,7 @@ import * as schema from './schema/index.js';
 
 const isLocal = /@(localhost|127\.0\.0\.1)[:/]/.test(env.DATABASE_URL);
 
-const client = postgres(env.DATABASE_URL, {
+export const client = postgres(env.DATABASE_URL, {
   max: env.DB_POOL_MAX,
   // Local Postgres in dev usually has no certificate at all.
   ssl: isLocal ? false : 'require',

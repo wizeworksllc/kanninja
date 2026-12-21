@@ -6,6 +6,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faGoogle } from '@fortawesome/free-brands-svg-icons';
 import { authClient } from '@/lib/auth-client';
 import { getAuthErrorMessage } from '@/lib/auth-errors';
+import { afterSignIn } from '@/lib/agent-request';
 import { VerifyEmailStep } from './VerifyEmailStep';
 import { Field, Input } from '@/components/ui';
 
@@ -48,7 +49,7 @@ export function SignUpForm() {
         try {
             await authClient.signIn.social({
                 provider: 'google',
-                callbackURL: `${window.location.origin}/dashboard`,
+                callbackURL: `${window.location.origin}${afterSignIn()}`,
                 errorCallbackURL: `${window.location.origin}/sign-up`,
             });
         } catch (err) {

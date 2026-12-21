@@ -25,12 +25,33 @@ import { auth } from '../lib/auth.js';
  *     base URL rather than whatever Host header arrived.
  */
 
+/**
+ * The OAuth endpoints agents need, and the only ones served. The provider
+ * plugin has more under /oauth2/ — client management, introspection, user
+ * info — that nothing here uses.
+ */
+const OAUTH_ENDPOINTS: Record<string, string> = {
+  authorize: 'GET',
+  consent: 'POST',
+  token: 'POST',
+  register: 'POST',
+  revoke: 'POST',
+};
+const OAUTH_PATH = /^\/api\/auth\/oauth2(?:\/|$)([^?]*)/;
+
+/** Agents call these from anywhere, with no session. See plugins/cors.ts. */
+export const isOpenOAuthPath = (url: string): boolean =>
+  /^\/api\/auth\/oauth2\/(token|register|revoke)(\?|$)/.test(url) ||
+  url.startsWith('/.well-known/oauth-authorization-server');
+
 function toWebRequest(request: FastifyRequest): Request {
   const url = new URL(request.url, `${request.protocol}://${request.hostname}`);
 
   const headers = new Headers();
   for (const [key, value] of Object.entries(request.headers)) {
     if (value === undefined) continue;
+    // A session has no say in a call that any site may make.
+    if (key === 'cookie' && isOpenOAuthPath(request.url)) continue;
     if (Array.isArray(value)) {
       for (const v of value) headers.append(key, v);
     } else {
@@ -80,6 +101,10 @@ export const betterAuthPlugin = async (fastify: FastifyInstance) => {
     method: ['GET', 'POST', 'OPTIONS'],
     url: '/api/auth/*',
     handler: async (request, reply) => {
+      const oauthPath = OAUTH_PATH.exec(request.url)?.[1];
+      if (oauthPath !== undefined && OAUTH_ENDPOINTS[oauthPath] !== request.method) {
+        return reply.status(404).send({ error: 'not_found' });
+      }
       try {
         const response = await auth.handler(toWebRequest(request));
 

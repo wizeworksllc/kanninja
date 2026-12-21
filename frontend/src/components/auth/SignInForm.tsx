@@ -7,6 +7,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faGoogle } from '@fortawesome/free-brands-svg-icons';
 import { authClient } from '@/lib/auth-client';
 import { getAuthErrorMessage } from '@/lib/auth-errors';
+import { afterSignIn } from '@/lib/agent-request';
 import { Field, Input } from '@/components/ui';
 
 export function SignInForm() {
@@ -29,7 +30,7 @@ export function SignInForm() {
             }
             // The session cookie is set by the response; refresh so the server
             // components behind /dashboard see it.
-            router.push('/dashboard');
+            router.push(afterSignIn());
             router.refresh();
         } catch (err) {
             setError(getAuthErrorMessage(err));
@@ -45,7 +46,7 @@ export function SignInForm() {
             // which then bounces to callbackURL. No /sso-callback page needed.
             await authClient.signIn.social({
                 provider: 'google',
-                callbackURL: `${window.location.origin}/dashboard`,
+                callbackURL: `${window.location.origin}${afterSignIn()}`,
                 errorCallbackURL: `${window.location.origin}/sign-in`,
             });
         } catch (err) {

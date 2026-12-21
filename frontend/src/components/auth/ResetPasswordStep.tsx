@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { authClient } from '@/lib/auth-client';
 import { getAuthErrorMessage } from '@/lib/auth-errors';
+import { afterSignIn } from '@/lib/agent-request';
 import { Field, Input } from '@/components/ui';
 
 // Second step of the forgot-password flow: enter the 6-digit reset code and
@@ -43,7 +44,7 @@ export function ResetPasswordStep({
             // still succeeded, so fall back to the sign-in screen rather than
             // showing an error that implies otherwise.
             const { error: signInError } = await authClient.signIn.email({ email, password });
-            router.push(signInError ? '/sign-in' : '/dashboard');
+            router.push(signInError ? '/sign-in' : afterSignIn());
             router.refresh();
         } catch (err) {
             setError(getAuthErrorMessage(err));

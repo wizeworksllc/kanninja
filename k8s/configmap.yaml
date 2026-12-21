@@ -18,6 +18,9 @@ data:
   # registered with Google exactly, including scheme and absence of a trailing
   # slash.
   BETTER_AUTH_URL: "https://api.kanninja.com"
+  # The address people add to Claude or ChatGPT, and what an agent's token is
+  # for. Must equal MCP_PUBLIC_URL in mcp-config below. No path.
+  MCP_PUBLIC_URL: "https://mcp.kanninja.com"
   # The PARENT domain, leading dot deliberate. This is what lets kanninja.com
   # send the session cookie to api.kanninja.com; a host-only cookie would be
   # scoped to the API and the app would appear signed out on every page.
@@ -98,7 +101,6 @@ data:
   PORT: "3002"
   KANNINJA_API_URL: "https://api.kanninja.com"
   MCP_PUBLIC_URL: "https://mcp.kanninja.com"
-  CONSENT_BASE_URL: "https://kanninja.com/oauth/consent"
   # WizeLens: send-only tracing to WizeLens Cloud. With NODE_ENV=production the
   # add-on serves no dashboard or read API; it only sends, a quarter of traces.
   # The ingest key is this app's own WIZELENS_KEY_*, mapped to WIZELENS_TOKEN

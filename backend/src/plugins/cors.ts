@@ -1,9 +1,10 @@
 import fp from 'fastify-plugin';
-import cors from '@fastify/cors';
+import cors, { type FastifyCorsOptions } from '@fastify/cors';
 import { env } from '../config/env.js';
+import { isOpenOAuthPath } from './better-auth.js';
 
 export const corsPlugin = fp(async (fastify) => {
-  await fastify.register(cors, {
+  const frontend: FastifyCorsOptions = {
     // Single exact origin, not a wildcard — `credentials: true` requires it,
     // and the browser refuses to send the session cookie to `*`.
     origin: env.FRONTEND_URL,
@@ -14,5 +15,12 @@ export const corsPlugin = fp(async (fastify) => {
     // bearer headers on the same routes. `traceparent` is WizeLens: the
     // browser's fetch span and this API's request join one trace.
     allowedHeaders: ['Content-Type', 'Authorization', 'traceparent'],
+  };
+  // An agent that runs in a browser signs in from its own site. These answer
+  // anyone, and never with a session: the wildcard rules credentials out.
+  const open: FastifyCorsOptions = { origin: '*', methods: ['GET', 'POST', 'OPTIONS'] };
+
+  await fastify.register(cors, {
+    delegator: (request, done) => done(null, isOpenOAuthPath(request.url ?? '') ? open : frontend),
   });
 });

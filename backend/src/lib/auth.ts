@@ -8,6 +8,19 @@ import bcrypt from 'bcryptjs';
 import { env } from '../config/env.js';
 import { db } from '../db/index.js';
 import { authUsers, authSessions, authAccounts, authVerifications } from '../db/schema/auth.js';
+import {
+  authOauthAccessTokens,
+  authOauthClientAssertions,
+  authOauthClientResources,
+  authOauthClients,
+  authOauthConsents,
+  authOauthRefreshTokens,
+  authOauthResources,
+} from '../db/schema/auth-oauth.js';
+import { mcpOAuthPlugins } from './mcp-oauth.js';
+import { apiKeyService } from '../services/api-key.service.js';
+import { mcpGrantService } from '../services/mcp-grant.service.js';
+import { resolveProfileId } from '../services/profile-lookup.service.js';
 import { provisionProfile } from '../services/profile-provisioning.service.js';
 import {
   sendVerificationCodeEmail,
@@ -82,12 +95,36 @@ async function rehashToScrypt(oldHash: string, plaintext: string): Promise<void>
     // import — expect zero duplicates.)
     await db
       .update(authAccounts)
-      .set({ password: next, updatedAt: new Date() })
+      // `updatedAt` stays: mcp-grant.service reads it as "the password changed",
+      // and this is the same password.
+      .set({ password: next })
       .where(and(eq(authAccounts.password, oldHash), eq(authAccounts.providerId, 'credential')));
   } catch (error) {
     // Never fail a sign-in because an opportunistic upgrade failed.
     // eslint-disable-next-line no-console
     console.error('[auth] password rehash failed', error);
+  }
+}
+
+/**
+ * The new password is already saved when this runs, so a failure must not fail
+ * the reset. Connections made before the reset are refused by its time anyway
+ * (mcp-grant.service); API keys have no such check, so those get a retry.
+ */
+async function endAgentAccess(userId: string): Promise<void> {
+  const endKeys = async () => {
+    const profileId = await resolveProfileId({ userId });
+    if (profileId) await apiKeyService.revokeAllKeys(profileId);
+  };
+  const results = await Promise.allSettled([
+    mcpGrantService.revokeAll(userId),
+    endKeys().catch(endKeys),
+  ]);
+  for (const result of results) {
+    if (result.status === 'rejected') {
+      // eslint-disable-next-line no-console
+      console.error('[auth] could not end agent access after a password reset', result.reason);
+    }
   }
 }
 
@@ -105,6 +142,13 @@ export const auth = betterAuth({
       session: authSessions,
       account: authAccounts,
       verification: authVerifications,
+      oauthClient: authOauthClients,
+      oauthResource: authOauthResources,
+      oauthClientResource: authOauthClientResources,
+      oauthRefreshToken: authOauthRefreshTokens,
+      oauthAccessToken: authOauthAccessTokens,
+      oauthConsent: authOauthConsents,
+      oauthClientAssertion: authOauthClientAssertions,
     },
   }),
 
@@ -122,6 +166,12 @@ export const auth = betterAuth({
     minPasswordLength: 8,
     password: {
       verify: verifyPasswordWithBcryptFallback,
+    },
+    // Whoever knew the old password may have connected an agent, copied a key
+    // or stayed signed in. All of that ends with it.
+    revokeSessionsOnPasswordReset: true,
+    onPasswordReset: async ({ user }) => {
+      await endAgentAccess(user.id);
     },
     sendResetPassword: async ({ user, url }) => {
       await sendPasswordResetEmail(user.email, url);
@@ -161,7 +211,13 @@ export const auth = betterAuth({
         await sendVerificationCodeEmail(email, otp);
       },
     }),
+    // Sign-in for hosted agents. See lib/mcp-oauth.ts.
+    ...mcpOAuthPlugins(),
   ],
+
+  // A refused agent request lands here, and so does a social sign-in that
+  // names no page of its own. The page blames neither.
+  onAPIError: { errorURL: `${env.FRONTEND_URL}/oauth/error` },
 
   databaseHooks: {
     user: {
@@ -182,6 +238,10 @@ export const auth = betterAuth({
   },
 
   advanced: {
+    // Already the default, except under a test runner, where Better Auth turns
+    // these checks off. The sign-in test must see what production does.
+    disableOriginCheck: false,
+    disableCSRFCheck: false,
     crossSubDomainCookies: {
       // Local dev is same-site on localhost, where a dot-domain cookie is
       // rejected outright — so this only switches on once a domain is set.
