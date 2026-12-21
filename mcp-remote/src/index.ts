@@ -54,7 +54,9 @@ async function rateLimitMaxFor(request: FastifyRequest): Promise<number> {
 /** One counter per account and kind of request; per address without a valid token. */
 async function rateLimitKeyFor(request: FastifyRequest): Promise<string> {
   const ctx = await getAuthContext(request).catch(() => null);
-  if (!ctx) return `ip:${request.ip}`;
+  // Caddy sets X-Client-IP, and nobody outside can. Behind Cloudflare,
+  // `request.ip` is Cloudflare's address, which many visitors share.
+  if (!ctx) return `ip:${request.headers['x-client-ip'] ?? request.ip}`;
   return `${callsTool(request.body) ? 'tool' : 'other'}:${ctx.userId}`;
 }
 
