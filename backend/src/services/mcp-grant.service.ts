@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, lt, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lt, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { authAccounts } from '../db/schema/auth.js';
 import {
@@ -166,6 +166,30 @@ export const mcpGrantService = {
 
   revoke: (userId: string, id: string) =>
     drop(and(eq(mcpGrants.userId, userId), sql`${mcpGrants.id}::text = ${id}`)),
+
+  /** Which client an unexpired token belongs to, whatever Better Auth thought of it. */
+  async clientOfToken(hash: string): Promise<string | undefined> {
+    const [row] = await db
+      .select({ clientId: authOauthAccessTokens.clientId })
+      .from(authOauthAccessTokens)
+      .where(
+        and(
+          eq(authOauthAccessTokens.token, hash),
+          gt(authOauthAccessTokens.expiresAt, new Date()),
+          isNull(authOauthAccessTokens.revoked),
+        ),
+      )
+      .limit(1);
+    return row?.clientId;
+  },
+
+  /** Ends the connection of a refresh token that was replaced, and is past its second chance. */
+  async endReused(hash: string): Promise<void> {
+    const t = authOauthRefreshTokens;
+    await drop(sql`${mcpGrants.id}::text = (SELECT ${t.referenceId} FROM ${t} WHERE ${t.token} = ${hash}
+      AND ${t.revoked} IS NOT NULL
+      AND (${t.rotationReplayExpiresAt} IS NULL OR ${t.rotationReplayExpiresAt} < now()))`);
+  },
 
   /** After a password reset: every connection, token and consent of this person ends. */
   async revokeAll(userId: string): Promise<void> {

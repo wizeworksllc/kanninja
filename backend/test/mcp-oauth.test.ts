@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { get } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   Agent,
@@ -43,11 +44,17 @@ const DOCUMENT = vi.hoisted(() => ({
   response_types: ['code'],
   token_endpoint_auth_method: 'none',
 }));
+/** The site that document is on: how often it was asked, and what it answers. */
+const site = vi.hoisted(() => ({ asked: 0, status: 200 }));
 vi.mock('@better-auth/cimd/node', () => ({
-  fetchClientMetadataResource: async (input: string | URL | Request) =>
-    String(input instanceof Request ? input.url : input) === DOCUMENT.client_id
-      ? Response.json(DOCUMENT, { headers: { 'cache-control': 'max-age=300' } })
-      : new Response('no', { status: 404 }),
+  fetchClientMetadataResource: async (input: string | URL | Request) => {
+    const known = String(input instanceof Request ? input.url : input) === DOCUMENT.client_id;
+    if (!known) return new Response('no', { status: 404 });
+    site.asked++;
+    if (site.status !== 200) return new Response('no', { status: site.status });
+    // What VS Code sends.
+    return Response.json(DOCUMENT, { headers: { 'cache-control': 'no-store, no-cache, max-age=0' } });
+  },
 }));
 
 const email = 'person@example.com';
@@ -61,6 +68,11 @@ beforeAll(async () => {
 });
 afterAll(() => stop?.());
 
+const rawStatus = (path: string) =>
+  new Promise<number | undefined>((resolve, reject) => {
+    const { hostname, port } = new URL(api);
+    get({ hostname, port, path }, (r) => resolve(r.resume().statusCode)).on('error', reject);
+  });
 const grantsOf = (client: string) => sql`SELECT 1 FROM mcp_grants WHERE client_id = ${client}`;
 
 describe('discovery', () => {
@@ -132,6 +144,10 @@ describe('discovery', () => {
       expect(r.status, path).toBe(404);
     }
     expect((await person.post('/api/auth/mcp/oauth-verify', { token: 'x' })).status).toBe(404);
+    // Sent as written: `fetch` would tidy the path first.
+    for (const path of ['/api/auth/./oauth2/get-consents', '/api/auth/%2e/oauth2/get-consents']) {
+      expect(await rawStatus(path), path).toBe(404);
+    }
     for (const path of ['/authorize', '/register']) {
       expect((await fetch(mcp + path)).status).toBe(404);
     }
@@ -267,6 +283,40 @@ describe('an agent', () => {
     await again.connect(laptop);
     expect((await call(second.saved.access_token)).status).toBe(401);
     expect((await call(desktop.saved.access_token)).status).toBe(200);
+    // All of that read the document once, though it asks not to be kept.
+    expect(site.asked).toBe(1);
+
+    // A refresh token from long ago ends its own connection, not the other computer's.
+    const old = again.saved.refresh_token;
+    const renewed = (await refresh(DOCUMENT.client_id, old)).body;
+    await sql`UPDATE auth_oauth_refresh_tokens SET rotation_replay_expires_at = now() - interval '1 minute'
+      WHERE rotated_at IS NOT NULL`;
+    expect((await refresh(DOCUMENT.client_id, old)).body.error).toBe('invalid_grant');
+    expect((await call(renewed.access_token)).status).toBe(401);
+    expect((await call(desktop.saved.access_token)).status).toBe(200);
+    const kept = await refresh(DOCUMENT.client_id, desktop.saved.refresh_token);
+    expect(kept.status, JSON.stringify(kept.body)).toBe(200);
+  });
+
+  it('keeps working while the site with its document is down', async () => {
+    const laptop = new Browser();
+    await laptop.signIn(email, password);
+    const reader = new Agent('Metadata agent', DOCUMENT.client_id);
+    await reader.connect(laptop);
+    const token = reader.saved.access_token;
+    await sql`UPDATE auth_oauth_access_tokens SET expires_at = now() + interval '3 hours'`;
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 61 * 60_000 });
+    try {
+      site.status = 503;
+      expect((await call(token)).status).toBe(200);
+      // Taken off the site for good: refused, but never as "your token is bad".
+      vi.setSystemTime(Date.now() + 61 * 60_000);
+      site.status = 404;
+      expect((await call(token)).status).toBe(503);
+    } finally {
+      vi.useRealTimers();
+      site.status = 200;
+    }
   });
 });
 
@@ -354,6 +404,9 @@ describe('wrong turns', () => {
     await person.approve(linkFor(client));
     expect((await person.open(linkFor(client))).page).toBe('/oauth/consent');
     expect((await person.open(linkFor(client, { prompt: 'login' }))).page).toBe('/oauth/sign-in');
+    const silent = (await person.open(linkFor(client, { prompt: 'none' }))).location;
+    expect(silent.searchParams.get('error')).toBe('consent_required');
+    expect(silent.searchParams.get('code')).toBeNull();
   });
 
   it('keeps the old connection until the new one is approved', async () => {

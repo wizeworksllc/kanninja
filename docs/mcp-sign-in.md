@@ -50,7 +50,15 @@ clans or other agents' connections.
   names itself by an https address has the same id on every computer, so there only a
   connection made from the same browser session is replaced.
 
+- An old refresh token that turns up again may be stolen, so its connection ends. The
+  person's other connections stay.
+
 Access tokens last an hour, refresh tokens rotate. Both are stored as hashes.
+
+A client that names itself by an https address is read from that address. We keep the
+answer for an hour, and use the last good one for a day while the site is down. If it
+cannot be read at all, the agent gets a 503, not "bad token", so it does not throw a
+good sign-in away.
 
 ## Before you change it
 

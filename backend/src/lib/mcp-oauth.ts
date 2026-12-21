@@ -31,6 +31,7 @@ import { MCP_PERMISSIONS, mcpGrantService, type McpPermission } from '../service
 export const MCP_SCOPE = 'kanninja:mcp';
 export const OAUTH_SCOPES = [MCP_SCOPE, 'offline_access'];
 export const MCP_TOKEN_PREFIX = 'ninja_at_';
+const REFRESH_PREFIX = 'ninja_rt_';
 /** The access token claim that names the grant behind it. */
 const GRANT_CLAIM = 'ninja_grant';
 
@@ -122,6 +123,21 @@ const grant = createAuthEndpoint(
 );
 
 /**
+ * Every token check looks the client up, and a client that is its own https
+ * address is read from the internet again when the cache runs out. Some send
+ * `no-store` (VS Code), which would mean a fetch per call and, past Better
+ * Auth's limit, refused calls. So a good document is kept for an hour.
+ */
+const fetchDocument: typeof fetchClientMetadataResource = async (...args) => {
+  const answer = await fetchClientMetadataResource(...args);
+  if (answer.status !== 200 && answer.status !== 304) return answer;
+  const headers = new Headers(answer.headers);
+  for (const name of ['age', 'date', 'expires', 'vary']) headers.delete(name);
+  headers.set('cache-control', `max-age=${HOUR}`);
+  return new Response(answer.status === 304 ? null : answer.body, { status: answer.status, headers });
+};
+
+/**
  * Server only: the claims of an active access token, or null. Only a refused
  * token is null. Anything else, such as a lost database, must throw: a client
  * that hears "bad token" throws its good tokens away.
@@ -132,13 +148,18 @@ const verify = createAuthEndpoint(
   async (ctx) => {
     const options = ctx.context.getPlugin('oauth-provider')?.options;
     if (!options) return ctx.json(null);
+    const provider = getOAuthProviderApi(ctx, options);
+    const { token } = ctx.body;
     try {
-      return ctx.json(
-        await getOAuthProviderApi(ctx, options).requireActiveAccessToken(ctx.body.token),
-      );
+      return ctx.json(await provider.requireActiveAccessToken(token));
     } catch (error) {
-      if (isAPIError(error)) return ctx.json(null);
-      throw error;
+      if (!isAPIError(error)) throw error;
+      // Better Auth also says "invalid" when it could not read the client's
+      // document. Then the token may be fine: looking the client up throws.
+      const hash = await provider.hashToken(token.slice(MCP_TOKEN_PREFIX.length), 'access_token');
+      const clientId = await mcpGrantService.clientOfToken(hash);
+      if (clientId) await provider.getClient(clientId);
+      return ctx.json(null);
     }
   },
 );
@@ -178,6 +199,27 @@ const registerHook = {
   }),
 };
 
+/**
+ * A refresh token used again long after it was replaced may be stolen. Better
+ * Auth then ends every connection of that person with that client id, and a
+ * client that is an https address has the same id on all their computers. We
+ * end only the connection the token belongs to, before Better Auth sees it.
+ */
+const reuseHook = {
+  matcher: (ctx: { path?: string }) => ctx.path === '/oauth2/token',
+  handler: createAuthMiddleware(async (ctx) => {
+    const token: unknown = ctx.body?.refresh_token;
+    const options = ctx.context.getPlugin('oauth-provider')?.options;
+    if (!options || typeof token !== 'string' || !token.startsWith(REFRESH_PREFIX)) return;
+    await mcpGrantService.endReused(
+      await getOAuthProviderApi(ctx, options).hashToken(
+        token.slice(REFRESH_PREFIX.length),
+        'refresh_token',
+      ),
+    );
+  }),
+};
+
 /** The new consent exists now, so the connection it replaces ends. Cleanup retries a failure. */
 const settleHook = {
   matcher: (ctx: { path?: string }) => ctx.path === '/oauth2/consent',
@@ -194,7 +236,7 @@ const settleHook = {
 const grantPlugin = {
   id: 'kanninja-mcp',
   endpoints: { mcpOAuthReview: review, mcpOAuthGrant: grant, mcpOAuthVerify: verify },
-  hooks: { before: [authorizeHook, registerHook], after: [settleHook] },
+  hooks: { before: [authorizeHook, registerHook, reuseHook], after: [settleHook] },
 } satisfies BetterAuthPlugin;
 
 export const mcpOAuthPlugins = () =>
@@ -231,13 +273,15 @@ export const mcpOAuthPlugins = () =>
         // Two agents may ask at once in two tabs, so the client counts too.
         consentReferenceId: async ({ session }) => {
           const query = new URLSearchParams((await getOAuthProviderState())?.query);
+          // "Do not show a page" never works: with no choice there is no consent.
+          if (words(query.get('prompt')).includes('none')) return undefined;
           const clientId = query.get('client_id');
           return clientId ? mcpGrantService.pendingId(session.id, clientId) : undefined;
         },
       },
       customAccessTokenClaims: ({ referenceId }) =>
         referenceId ? { [GRANT_CLAIM]: referenceId } : {},
-      prefix: { opaqueAccessToken: MCP_TOKEN_PREFIX, refreshToken: 'ninja_rt_' },
+      prefix: { opaqueAccessToken: MCP_TOKEN_PREFIX, refreshToken: REFRESH_PREFIX },
       // Per address, and Claude and other hosted agents share a few of those.
       rateLimit: {
         token: { window: 60, max: 600 },
@@ -245,8 +289,13 @@ export const mcpOAuthPlugins = () =>
         authorize: { window: 60, max: 60 },
       },
     }),
-    // The fetch refuses private addresses and never follows a redirect.
-    cimd({ fetchClientMetadataResource, metadataRevalidationInterval: '60m' }),
+    // The fetch refuses private addresses and never follows a redirect. When a
+    // client's own site is down, its last good document counts for a day.
+    cimd({
+      fetchClientMetadataResource: fetchDocument,
+      metadataRevalidationInterval: '60m',
+      metadataStaleIfError: '24h',
+    }),
     grantPlugin,
   ] as const;
 

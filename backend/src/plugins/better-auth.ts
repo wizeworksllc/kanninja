@@ -37,12 +37,15 @@ const OAUTH_ENDPOINTS: Record<string, string> = {
   register: 'POST',
   revoke: 'POST',
 };
-const OAUTH_PATH = /^\/api\/auth\/oauth2(?:\/|$)([^?]*)/;
+const OAUTH_PATH = /^\/api\/auth\/oauth2(?:\/|$)(.*)/;
+
+/** The path as `new URL` reads it, so `/api/auth/./oauth2/…` cannot walk around the list. */
+const pathOf = (url: string): string => new URL(url, 'http://api').pathname;
 
 /** Agents call these from anywhere, with no session. See plugins/cors.ts. */
 export const isOpenOAuthPath = (url: string): boolean =>
-  /^\/api\/auth\/oauth2\/(token|register|revoke)(\?|$)/.test(url) ||
-  url.startsWith('/.well-known/oauth-authorization-server');
+  /^\/api\/auth\/oauth2\/(token|register|revoke)$/.test(pathOf(url)) ||
+  pathOf(url).startsWith('/.well-known/oauth-authorization-server');
 
 function toWebRequest(request: FastifyRequest): Request {
   const url = new URL(request.url, `${request.protocol}://${request.hostname}`);
@@ -101,7 +104,7 @@ export const betterAuthPlugin = async (fastify: FastifyInstance) => {
     method: ['GET', 'POST', 'OPTIONS'],
     url: '/api/auth/*',
     handler: async (request, reply) => {
-      const oauthPath = OAUTH_PATH.exec(request.url)?.[1];
+      const oauthPath = OAUTH_PATH.exec(pathOf(request.url))?.[1];
       if (oauthPath !== undefined && OAUTH_ENDPOINTS[oauthPath] !== request.method) {
         return reply.status(404).send({ error: 'not_found' });
       }
