@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import rateLimit from '@fastify/rate-limit';
 import Fastify from 'fastify';
 
 /**
@@ -42,6 +43,7 @@ const { requireAuth } = await import('./require-auth.js');
 /** Minimal app that echoes whatever requireAuth resolved. */
 async function buildApp() {
   const app = Fastify({ logger: false });
+  await app.register(rateLimit, { max: 100, timeWindow: '1 minute' });
   app.decorateRequest('authUserId', undefined);
   app.decorateRequest('profileId', undefined);
   app.decorateRequest('apiKeyId', undefined);
@@ -54,11 +56,9 @@ async function buildApp() {
     return reply.status(status).send({ error: error.message });
   });
 
-  app.addHook('preHandler', requireAuth);
-
   // One path no agent may call, and one that reads and writes.
   for (const url of ['/probe', '/api/v1/boards']) {
-    app.all(url, async (request) => ({
+    app.all(url, { preHandler: [requireAuth] }, async (request) => ({
       profileId: request.profileId,
       authUserId: request.authUserId,
       apiKeyId: request.apiKeyId,
