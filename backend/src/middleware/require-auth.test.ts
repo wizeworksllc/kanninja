@@ -54,20 +54,17 @@ async function buildApp() {
     return reply.status(status).send({ error: error.message });
   });
 
+  app.addHook('preHandler', requireAuth);
+
   // One path no agent may call, and one that reads and writes.
   for (const url of ['/probe', '/api/v1/boards']) {
-    app.route({
-      method: ['GET', 'POST'],
-      url,
-      preHandler: [requireAuth],
-      handler: async (request) => ({
-        profileId: request.profileId,
-        authUserId: request.authUserId,
-        apiKeyId: request.apiKeyId,
-        mcpClientId: request.mcpClientId,
-        mcpClientName: request.mcpClientName,
-      }),
-    });
+    app.all(url, async (request) => ({
+      profileId: request.profileId,
+      authUserId: request.authUserId,
+      apiKeyId: request.apiKeyId,
+      mcpClientId: request.mcpClientId,
+      mcpClientName: request.mcpClientName,
+    }));
   }
 
   await app.ready();
