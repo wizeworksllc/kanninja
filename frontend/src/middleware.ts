@@ -15,7 +15,6 @@ const PROTECTED_PREFIXES = [
     '/profile',
     '/settings',
     '/integrations',
-    '/oauth/consent',
 ];
 
 /**

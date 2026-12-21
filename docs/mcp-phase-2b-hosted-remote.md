@@ -1,6 +1,7 @@
 # MCP Phase 2b — Hosted Remote Server
 
-**Status:** Planned. Not started.
+**Status:** Shipped. This is the original plan, kept for its reasons. The address, the
+sign-in and the permissions work differently now: see [`mcp-sign-in.md`](./mcp-sign-in.md).
 **Priority:** Critical path. The local stdio server (Phase 2a) only reaches developers; the actual ICP — moms, dads, coaches, wedding planners — lives inside Claude.ai and ChatGPT in a browser, neither of which can spawn a subprocess.
 
 ## Why this is now urgent

@@ -1,20 +1,7 @@
-import { Suspense } from 'react';
-import { OAuthConsent } from './OAuthConsent';
+import { AgentConsent } from './AgentConsent';
 
-export default function OAuthConsentPage() {
-  return (
-    <Suspense
-      fallback={
-        <p
-          role="status"
-          aria-live="polite"
-          className="text-eyebrow font-mono uppercase tracking-widest text-base-content/40"
-        >
-          Looking up the request…
-        </p>
-      }
-    >
-      <OAuthConsent />
-    </Suspense>
-  );
+export const metadata = { title: 'kanNINJA — Connect an agent' };
+
+export default function AgentConsentPage() {
+    return <AgentConsent />;
 }

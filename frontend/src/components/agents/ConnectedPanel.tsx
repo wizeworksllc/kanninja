@@ -1,56 +1,7 @@
 'use client';
 
-import { useOAuthGrants, useRevokeOAuthGrant } from '@/hooks/use-oauth-grants';
-import type { OAuthGrant } from '@/hooks/use-oauth-grants';
-
-const SCOPE_SHORT: Record<string, string> = {
-    'read:boards': 'Read boards',
-    'write:tasks': 'Edit tasks',
-    'team:read': 'Read clans',
-    'integrations:read': 'See integrations',
-    // Legacy — granted nothing since built-in AI was removed. Still shown so
-    // an older grant reads honestly instead of surfacing a raw scope string.
-    'ai:capabilities': 'Unused (legacy)',
-};
-
-function formatScopes(scopes: string[]): string {
-    return scopes.map((s) => SCOPE_SHORT[s] ?? s).join(' · ');
-}
-
-function formatAuthorized(iso: string): string {
-    return new Date(iso).toLocaleDateString(undefined, {
-        year: 'numeric',
-        month: 'short',
-        day: 'numeric',
-    });
-}
-
-function GrantRow({ grant }: { grant: OAuthGrant }) {
-    const revoke = useRevokeOAuthGrant();
-    return (
-        <li className="border-t border-base-300 first:border-t-0 py-5 flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0 flex-1">
-                <p className="font-display text-lg font-medium tracking-tight">
-                    {grant.client_name}
-                </p>
-                <p className="mt-1 text-xs font-mono text-base-content/50 uppercase tracking-wider">
-                    {formatScopes(grant.scopes)}
-                </p>
-                <p className="mt-1 text-xs text-base-content/40">
-                    Authorized {formatAuthorized(grant.authorized_at)}
-                </p>
-            </div>
-            <button
-                type="button"
-                className="btn btn-outline btn-secondary btn-sm shrink-0 focus-visible:shadow-focus"
-                onClick={() => revoke.mutate(grant.client_id)}
-                disabled={revoke.isPending}
-            >
-                {revoke.isPending ? 'Disconnecting…' : 'Disconnect'}
-            </button>
-        </li>
-    );
-}
+import { useOAuthGrants } from '@/hooks/use-oauth-grants';
+import { AgentGrantRow } from '@/components/settings/AgentGrantRow';
 
 export function ConnectedPanel({ onConnect }: { onConnect: () => void }) {
     const { data: grants, isLoading, error, refetch, isFetching } = useOAuthGrants();
@@ -104,7 +55,7 @@ export function ConnectedPanel({ onConnect }: { onConnect: () => void }) {
                 {grants && grants.length > 0 && (
                     <ul>
                         {grants.map((grant) => (
-                            <GrantRow key={grant.client_id} grant={grant} />
+                            <AgentGrantRow key={grant.id} grant={grant} />
                         ))}
                     </ul>
                 )}

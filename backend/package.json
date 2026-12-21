@@ -11,6 +11,7 @@
         "lint": "eslint src/",
         "test": "vitest run",
         "test:watch": "vitest",
+        "test:integration": "vitest run --config vitest.integration.config.ts",
         "clean": "rm -rf dist",
         "db:generate": "drizzle-kit generate",
         "db:migrate": "tsx src/db/migrate.ts",
@@ -23,13 +24,15 @@
     },
     "dependencies": {
         "@azure/storage-blob": "^12.33.0",
+        "@better-auth/cimd": "1.7.30",
+        "@better-auth/oauth-provider": "1.7.30",
         "@fastify/cors": "^10.0.0",
         "@fastify/rate-limit": "^10.0.0",
         "@fastify/websocket": "^11.0.0",
         "@kanninja/shared": "workspace:*",
         "@wizeworks/lens-node": "1.0.0-rc.1",
         "bcryptjs": "^3.0.3",
-        "better-auth": "^1.6.26",
+        "better-auth": "1.7.30",
         "dotenv": "^16.4.0",
         "drizzle-orm": "^0.45.2",
         "fastify": "^5.12.7",
@@ -41,6 +44,7 @@
         "zod": "^3.25.76"
     },
     "devDependencies": {
+        "@modelcontextprotocol/sdk": "^1.12.0",
         "@types/bcryptjs": "^3.0.0",
         "@types/node": "^22.10.0",
         "@types/ws": "^8.18.1",

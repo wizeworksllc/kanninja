@@ -30,10 +30,9 @@ spec:
           ports:
             - name: http
               containerPort: 3002
-          # mcp-secrets carries the JWT signing key (shared with backend so the
-          # same token validates in both services) and the service-to-service
-          # token used to call backend's internal /api/v1/oauth/* endpoints.
-          # mcp-config carries the public URLs and runtime knobs.
+          # mcp-config carries the public URLs and runtime knobs. mcp-secrets is
+          # only for a rollback: this server holds no secret since Better Auth
+          # signs agents in (docs/mcp-sign-in.md).
           envFrom:
             - secretRef:
                 name: mcp-secrets

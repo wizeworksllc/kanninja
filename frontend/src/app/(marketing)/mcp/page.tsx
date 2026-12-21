@@ -236,8 +236,8 @@ export default function McpPage() {
                             {MCP_REMOTE_URL}
                         </pre>
                         <p className="mt-3 text-sm text-base-content/50">
-                            OAuth handles the sign-in. The connector sees only what you can
-                            see, and you can revoke it from settings any time.
+                            You choose on the way in: read only, or edit too. The connector
+                            sees only what you can see, and Settings ends it any time.
                         </p>
                     </div>
 

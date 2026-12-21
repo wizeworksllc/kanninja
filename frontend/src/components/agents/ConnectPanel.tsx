@@ -100,8 +100,8 @@ export function ConnectPanel() {
                 </pre>
                 {method === 'remote' ? (
                     <p className="mt-4 text-sm text-base-content/70">
-                        Your client registers itself and opens a consent screen. Approve
-                        it once. Nothing to paste, no key to rotate.
+                        Your client opens a page here. Choose what it may do, once.
+                        Nothing to paste, no key to rotate.
                     </p>
                 ) : (
                     <p className="mt-4 text-sm text-base-content/70">

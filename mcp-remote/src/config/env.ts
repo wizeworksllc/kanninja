@@ -11,22 +11,10 @@ const envSchema = z.object({
   // identity, no shared key.
   KANNINJA_API_URL: z.string().url().default('https://api.kanninja.com'),
 
-  // Public-facing URL of this server (for OAuth metadata + the redirect this
-  // server tells the consent page to send the browser to on consent).
+  // This server's public origin, no path and no trailing slash. It is the
+  // address people paste into their agent, and the `resource` tokens are for;
+  // the backend must have the same value.
   MCP_PUBLIC_URL: z.string().url().default('https://mcp.kanninja.com'),
-
-  // Browser destination for the consent UI — a Clerk-protected Next.js route.
-  CONSENT_BASE_URL: z.string().url().default('https://kanninja.com/oauth/consent'),
-
-  // HMAC secret used to validate MCP-issued access tokens. Shared with the
-  // backend so the same JWT validates both there (on REST API calls) and
-  // here (on incoming MCP requests).
-  MCP_JWT_SECRET: z.string().min(32),
-
-  // Service-to-service token. This server presents it as a Bearer header to
-  // the backend's /api/v1/oauth/* internal endpoints. Backend rejects calls
-  // without it.
-  MCP_S2S_TOKEN: z.string().min(32),
 
   // Comma-separated host allowlist for the inbound Origin header. Requests
   // with no Origin (server-to-server, CLIs) are always allowed; a request

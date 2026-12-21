@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { authClient } from '@/lib/auth-client';
 import { getAuthErrorMessage } from '@/lib/auth-errors';
+import { afterSignIn } from '@/lib/agent-request';
 import { Field, Input } from '@/components/ui';
 
 // Second step of sign-up: enter the 6-digit verification code emailed to the
@@ -36,7 +37,7 @@ export function VerifyEmailStep({
                 setError(getAuthErrorMessage(verifyError));
                 return;
             }
-            router.push('/dashboard');
+            router.push(afterSignIn());
             router.refresh();
         } catch (err) {
             setError(getAuthErrorMessage(err));

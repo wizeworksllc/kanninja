@@ -67,7 +67,7 @@ export const auditMcpPlugin = fp(async (fastify) => {
         origin: 'mcp',
         client_id: request.mcpClientId,
         client_name: request.mcpClientName ?? null,
-        scopes: request.mcpScopes ?? [],
+        permissions: request.mcpPermissions ?? [],
         method: request.method,
         path: request.url,
         status,

@@ -1,160 +1,79 @@
-import { createHmac } from 'node:crypto';
-import { createApiClient } from 'kanninja-mcp/api-client';
+import { createApiClient, McpApiError } from 'kanninja-mcp/api-client';
 import type { McpContext } from 'kanninja-mcp/context';
 import { env } from './config/env.js';
+import type { Permission } from './permissions.js';
 
-// RFC 9728 — every 401 points the client at the protected-resource metadata
-// document so it can discover the authorization server and run OAuth.
-const RESOURCE_METADATA_URL = `${env.MCP_PUBLIC_URL}/.well-known/oauth-protected-resource`;
-const WWW_AUTHENTICATE = `Bearer realm="kanninja-mcp", resource_metadata="${RESOURCE_METADATA_URL}"`;
-const WWW_AUTHENTICATE_INVALID = `${WWW_AUTHENTICATE}, error="invalid_token"`;
+/** RFC 9728: where a client that got a 401 finds out how to sign in. */
+export const RESOURCE_METADATA_PATH = '/.well-known/oauth-protected-resource';
+export const SCOPES = ['kanninja:mcp', 'offline_access'];
 
-interface VerifyKeyResponse {
-  data: {
-    userId: string;
-    displayName: string | null;
-    email: string;
-    tier: string;
-  };
+/**
+ * The server answers at the bare address and at /mcp. Each names its own
+ * metadata, because clients compare the `resource` in it with what they called.
+ */
+export const suffixOf = (url: string): '' | '/mcp' =>
+  url.split('?')[0].endsWith('/mcp') ? '/mcp' : '';
+
+export function challenge(suffix: string, invalid: boolean): string {
+  return (
+    `Bearer resource_metadata="${env.MCP_PUBLIC_URL}${RESOURCE_METADATA_PATH}${suffix}", ` +
+    `scope="${SCOPES.join(' ')}"${invalid ? ', error="invalid_token"' : ''}`
+  );
 }
 
 export class AuthError extends Error {
   constructor(
-    public readonly status: 401 | 403,
+    public readonly status: 401 | 503,
     message: string,
-    public readonly wwwAuthenticate?: string,
+    /** A token was sent, and it is not (or no longer) good. */
+    public readonly invalidToken = false,
   ) {
     super(message);
     this.name = 'AuthError';
   }
 }
 
-interface AccessTokenClaims {
-  iss: string;
-  sub: string;
-  aud: string;
-  scopes: string[];
-  tier: string;
-  iat: number;
-  exp: number;
-  jti: string;
-}
+/** `permissions` is undefined for an API key, which can do everything its owner can. */
+export type RemoteContext = McpContext & { permissions?: Permission[] };
 
-function b64urlDecode(s: string): Buffer {
-  const pad = s.length % 4 === 0 ? '' : '='.repeat(4 - (s.length % 4));
-  return Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64');
-}
-
-function b64url(buf: Buffer): string {
-  return buf
-    .toString('base64')
-    .replace(/=/g, '')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_');
-}
-
-function constantTimeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
+interface Account {
+  data: {
+    userId: string;
+    displayName: string | null;
+    email: string;
+    tier: string;
+    permissions?: Permission[];
+  };
 }
 
 /**
- * Verify an MCP-issued access token (HS256 with MCP_JWT_SECRET). Throws
- * AuthError on any signature/claim failure. Local-only — no DB or network.
+ * Resolve a bearer token into a per-request context. Two shapes:
+ *   1. `ninja_live_…` — an API key the person made in Settings.
+ *   2. `ninja_at_…`   — an access token from signing in (Better Auth, in the
+ *                       backend; see backend/src/lib/mcp-oauth.ts).
+ *
+ * This server holds no secret and decides nothing. It asks the API whose token
+ * it is, and every tool call carries the same token there, where the API checks
+ * it again. The fresh `callApi` is bound to that token, so concurrent requests
+ * can never share one.
  */
-function verifyAccessToken(token: string): AccessTokenClaims {
-  const parts = token.split('.');
-  if (parts.length !== 3) throw new AuthError(401, 'Malformed JWT');
-  const [header, payload, signature] = parts;
+export async function authenticateRequest(authHeader: string | undefined): Promise<RemoteContext> {
+  const token = /^Bearer\s+(\S+)\s*$/i.exec(authHeader ?? '')?.[1];
+  if (!token) throw new AuthError(401, 'Sign in to connect, or send a kanNINJA API key.');
 
-  const expected = b64url(
-    createHmac('sha256', env.MCP_JWT_SECRET).update(`${header}.${payload}`).digest(),
-  );
-  if (!constantTimeEqual(signature, expected)) {
-    throw new AuthError(401, 'Invalid token signature');
-  }
-
-  let claims: AccessTokenClaims;
+  const apiUrl = env.KANNINJA_API_URL;
+  const callApi = createApiClient(token, apiUrl);
   try {
-    claims = JSON.parse(b64urlDecode(payload).toString('utf8'));
-  } catch {
-    throw new AuthError(401, 'Malformed JWT payload');
-  }
-  if (claims.iss !== 'kanninja-mcp') throw new AuthError(401, 'Wrong issuer');
-  if (claims.exp < Math.floor(Date.now() / 1000)) {
-    throw new AuthError(401, 'Token expired');
-  }
-  return claims;
-}
-
-/**
- * Resolve a bearer token into a per-request McpContext.
- *
- * Two recognised token shapes:
- *   1. `ninja_live_*` — a per-user kanNINJA API key created via Settings.
- *      Validated by calling /api/v1/auth/verify-key (same path the local
- *      stdio server uses).
- *   2. MCP-issued JWT — minted via the OAuth flow. Validated locally with
- *      MCP_JWT_SECRET. Forwarded as-is to the REST API; backend's
- *      require-auth.ts validates the same JWT and resolves it to a profile.
- *
- * Returns a fresh `callApi` pre-bound to whichever token came in, so concurrent
- * requests can never share a key.
- */
-export async function authenticateRequest(
-  authHeader: string | undefined,
-  apiUrl: string,
-): Promise<McpContext> {
-  if (!authHeader) {
-    throw new AuthError(401, 'Missing Authorization header', WWW_AUTHENTICATE);
-  }
-
-  const match = /^Bearer\s+(.+)$/i.exec(authHeader);
-  if (!match) {
-    throw new AuthError(401, 'Authorization header must use Bearer scheme', WWW_AUTHENTICATE);
-  }
-
-  const token = match[1].trim();
-  if (!token) {
-    throw new AuthError(401, 'Empty bearer token', WWW_AUTHENTICATE);
-  }
-
-  // Path 1: kanNINJA API key
-  if (token.startsWith('ninja_live_')) {
-    const callApi = createApiClient(token, apiUrl);
-    let verified: VerifyKeyResponse;
-    try {
-      verified = await callApi.post<VerifyKeyResponse>(
-        '/api/v1/auth/verify-key',
-        { key: token },
-      );
-    } catch {
-      throw new AuthError(401, 'Invalid or revoked API key', WWW_AUTHENTICATE_INVALID);
+    const { data } = token.startsWith('ninja_live_')
+      ? await callApi.post<Account>('/api/v1/auth/verify-key', { key: token })
+      : await callApi.get<Account>('/api/v1/auth/mcp-session');
+    return { ...data, apiUrl, callApi };
+  } catch (error) {
+    // Only a refusal is a bad token. If the API is down and we said "invalid",
+    // the agent would throw away a good sign-in.
+    if (error instanceof McpApiError && [400, 401, 403].includes(error.status)) {
+      throw new AuthError(401, 'This connection ended. Sign in again.', true);
     }
-    return {
-      userId: verified.data.userId,
-      displayName: verified.data.displayName,
-      email: verified.data.email,
-      tier: verified.data.tier,
-      apiUrl,
-      callApi,
-    };
+    throw new AuthError(503, 'kanNINJA cannot check your sign-in right now. Try again shortly.');
   }
-
-  // Path 2: MCP-issued JWT
-  if (token.split('.').length === 3) {
-    const claims = verifyAccessToken(token);
-    return {
-      userId: claims.sub,
-      displayName: null,
-      email: '',
-      tier: claims.tier,
-      apiUrl,
-      callApi: createApiClient(token, apiUrl),
-    };
-  }
-
-  throw new AuthError(401, 'Unrecognised bearer token format', WWW_AUTHENTICATE);
 }

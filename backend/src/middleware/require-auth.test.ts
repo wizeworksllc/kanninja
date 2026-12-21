@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import rateLimit from '@fastify/rate-limit';
 import Fastify from 'fastify';
 
 /**
@@ -12,27 +13,27 @@ import Fastify from 'fastify';
 
 const mocks = vi.hoisted(() => ({
   verifyKey: vi.fn(),
-  verifyAccessToken: vi.fn(),
+  verifyToken: vi.fn(),
+  activeGrant: vi.fn(),
   getSession: vi.fn(),
   resolveProfileId: vi.fn(),
   provisionProfile: vi.fn(),
-  env: {
-    MCP_JWT_SECRET: 'test-mcp-secret',
-    NODE_ENV: 'test' as const,
-  },
 }));
 
-vi.mock('../config/env.js', () => ({ env: mocks.env }));
 vi.mock('../services/api-key.service.js', () => ({
   apiKeyService: { verifyKey: mocks.verifyKey },
 }));
-vi.mock('../services/oauth.service.js', () => ({
-  oauthService: { verifyAccessToken: mocks.verifyAccessToken },
+vi.mock('../services/mcp-grant.service.js', () => ({
+  mcpGrantService: { active: mocks.activeGrant },
+}));
+vi.mock('../lib/mcp-oauth.js', () => ({
+  MCP_TOKEN_PREFIX: 'ninja_at_',
+  readClaims: (claims: unknown) => claims,
 }));
 vi.mock('../lib/auth.js', () => ({
-  auth: { api: { getSession: mocks.getSession } },
+  auth: { api: { getSession: mocks.getSession, mcpOAuthVerify: mocks.verifyToken } },
 }));
-vi.mock('../plugins/auth.js', () => ({ resolveProfileId: mocks.resolveProfileId }));
+vi.mock('../services/profile-lookup.service.js', () => ({ resolveProfileId: mocks.resolveProfileId }));
 vi.mock('../services/profile-provisioning.service.js', () => ({
   provisionProfile: mocks.provisionProfile,
 }));
@@ -42,10 +43,11 @@ const { requireAuth } = await import('./require-auth.js');
 /** Minimal app that echoes whatever requireAuth resolved. */
 async function buildApp() {
   const app = Fastify({ logger: false });
+  await app.register(rateLimit, { max: 100, timeWindow: '1 minute' });
   app.decorateRequest('authUserId', undefined);
   app.decorateRequest('profileId', undefined);
   app.decorateRequest('apiKeyId', undefined);
-  app.decorateRequest('mcpScopes', undefined);
+  app.decorateRequest('mcpPermissions', undefined);
   app.decorateRequest('mcpClientId', undefined);
   app.decorateRequest('mcpClientName', undefined);
 
@@ -54,12 +56,16 @@ async function buildApp() {
     return reply.status(status).send({ error: error.message });
   });
 
-  app.get('/probe', { preHandler: [requireAuth] }, async (request) => ({
-    profileId: request.profileId,
-    authUserId: request.authUserId,
-    apiKeyId: request.apiKeyId,
-    mcpClientId: request.mcpClientId,
-  }));
+  // One path no agent may call, and one that reads and writes.
+  for (const url of ['/probe', '/api/v1/boards']) {
+    app.all(url, { preHandler: [requireAuth] }, async (request) => ({
+      profileId: request.profileId,
+      authUserId: request.authUserId,
+      apiKeyId: request.apiKeyId,
+      mcpClientId: request.mcpClientId,
+      mcpClientName: request.mcpClientName,
+    }));
+  }
 
   await app.ready();
   return app;
@@ -67,7 +73,6 @@ async function buildApp() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.env.MCP_JWT_SECRET = 'test-mcp-secret';
   mocks.getSession.mockResolvedValue(null);
 });
 
@@ -114,56 +119,45 @@ describe('requireAuth', () => {
     });
   });
 
-  describe('MCP JWT branch', () => {
-    it('resolves scopes and client identity from a valid MCP token', async () => {
-      mocks.verifyAccessToken.mockReturnValue({
-        sub: 'profile-2',
-        scopes: ['read:boards'],
-        aud: 'client-abc',
-        client_name: 'Claude',
-      });
-      const app = await buildApp();
+  describe('hosted agent branch', () => {
+    const agent = async (method: 'GET' | 'POST', url: string) =>
+      (await buildApp()).inject({ method, url, headers: { authorization: 'Bearer ninja_at_x' } });
 
-      const res = await app.inject({
-        method: 'GET',
-        url: '/probe',
-        headers: { authorization: 'Bearer header.payload.signature' },
-      });
+    beforeEach(() => {
+      mocks.verifyToken.mockResolvedValue({ userId: 'u2', clientId: 'client-abc', grantId: 'g1' });
+      mocks.activeGrant.mockResolvedValue({ permissions: ['read'], clientName: 'Claude' });
+      mocks.resolveProfileId.mockResolvedValue('profile-2');
+    });
 
+    it('acts for the person behind the grant, within its permissions', async () => {
+      const res = await agent('GET', '/api/v1/boards');
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toMatchObject({ profileId: 'profile-2', mcpClientId: 'client-abc' });
+      expect(res.json()).toEqual({
+        profileId: 'profile-2',
+        mcpClientId: 'client-abc',
+        mcpClientName: 'Claude',
+      });
+      expect(mocks.activeGrant).toHaveBeenCalledWith('g1', 'u2', 'client-abc');
+      expect((await agent('POST', '/api/v1/boards')).statusCode).toBe(403);
+    });
+
+    it('never reaches what no agent may do, whatever was granted', async () => {
+      mocks.activeGrant.mockResolvedValue({ permissions: ['read', 'write', 'integrations'] });
+      expect((await agent('GET', '/probe')).statusCode).toBe(403);
+    });
+
+    it('is refused when the token or the grant is gone, even beside a good session', async () => {
+      mocks.getSession.mockResolvedValue({ user: { id: 'u1', email: 'a@b.co', name: 'A' } });
+      mocks.activeGrant.mockResolvedValue(null);
+      expect((await agent('GET', '/api/v1/boards')).statusCode).toBe(401);
+      mocks.verifyToken.mockResolvedValue(null);
+      expect((await agent('GET', '/api/v1/boards')).statusCode).toBe(401);
       expect(mocks.getSession).not.toHaveBeenCalled();
     });
 
-    it('falls through to the session when the token is not an MCP JWT', async () => {
-      mocks.verifyAccessToken.mockImplementation(() => {
-        throw new Error('bad signature');
-      });
-      mocks.getSession.mockResolvedValue({ user: { id: 'u1', email: 'a@b.co', name: 'A' } });
-      mocks.resolveProfileId.mockResolvedValue('profile-3');
-      const app = await buildApp();
-
-      const res = await app.inject({
-        method: 'GET',
-        url: '/probe',
-        headers: { authorization: 'Bearer not.an.mcptoken' },
-      });
-
-      expect(res.statusCode).toBe(200);
-      expect(res.json()).toMatchObject({ profileId: 'profile-3' });
-    });
-
-    it('skips the MCP branch entirely when MCP_JWT_SECRET is unset', async () => {
-      mocks.env.MCP_JWT_SECRET = '';
-      const app = await buildApp();
-
-      await app.inject({
-        method: 'GET',
-        url: '/probe',
-        headers: { authorization: 'Bearer a.b.c' },
-      });
-
-      expect(mocks.verifyAccessToken).not.toHaveBeenCalled();
+    it('a broken database is not a bad token', async () => {
+      mocks.verifyToken.mockRejectedValue(new Error('connection lost'));
+      expect((await agent('GET', '/api/v1/boards')).statusCode).toBe(500);
     });
   });
 
@@ -205,9 +199,6 @@ describe('requireAuth', () => {
       // This used to reach the legacy Clerk branch. With Clerk gone there is
       // nothing left to try, and the one behaviour that must not regress is
       // the request being refused instead of quietly arriving unauthenticated.
-      mocks.verifyAccessToken.mockImplementation(() => {
-        throw new Error('not mcp');
-      });
       const app = await buildApp();
 
       const res = await app.inject({

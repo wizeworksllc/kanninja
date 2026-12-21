@@ -23,7 +23,7 @@
         "@tanstack/react-query": "^5.65.0",
         "@wizeworks/lens-node": "1.0.0-rc.1",
         "@wizeworks/lens-react": "1.0.0-rc.1",
-        "better-auth": "^1.6.26",
+        "better-auth": "1.7.30",
         "daisyui": "^5.5.19",
         "echarts": "^5.6.0",
         "echarts-for-react": "^3.0.2",
