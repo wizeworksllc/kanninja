@@ -242,6 +242,10 @@ export const auth = betterAuth({
     // these checks off. The sign-in test must see what production does.
     disableOriginCheck: false,
     disableCSRFCheck: false,
+    // Caddy sets this one, and nobody outside can. X-Forwarded-For holds two
+    // addresses behind Cloudflare, which Better Auth refuses to read, and then
+    // the whole world shares one rate limit.
+    ipAddress: { ipAddressHeaders: ['x-client-ip'] },
     crossSubDomainCookies: {
       // Local dev is same-site on localhost, where a dot-domain cookie is
       // rejected outright — so this only switches on once a domain is set.

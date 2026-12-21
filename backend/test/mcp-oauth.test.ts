@@ -75,6 +75,28 @@ const rawStatus = (path: string) =>
   });
 const grantsOf = (client: string) => sql`SELECT 1 FROM mcp_grants WHERE client_id = ${client}`;
 
+describe('limits', () => {
+  // What arrives behind Cloudflare and Caddy.
+  const from = (visitor: string) => ({
+    'x-client-ip': visitor,
+    'x-forwarded-for': `${visitor}, 172.64.0.1`,
+  });
+
+  it('are per visitor at the endpoint, not per Cloudflare address', async () => {
+    const left = async (visitor: string) =>
+      (await fetch(mcp, { method: 'POST', headers: from(visitor) })).headers.get('x-ratelimit-remaining');
+    const first = Number(await left('198.51.100.7'));
+    expect(Number(await left('198.51.100.7'))).toBe(first - 1);
+    expect(Number(await left('198.51.100.8'))).toBe(first);
+  });
+
+  it('are per visitor at the sign-in', async () => {
+    const { auth } = await import('../src/lib/auth.js');
+    const { getIP } = await import('better-auth/api');
+    expect(getIP(new Headers(from('198.51.100.7')), auth.options)).toBe('198.51.100.7');
+  });
+});
+
 describe('discovery', () => {
   it('answers 401 with the way to sign in, at both spellings of the address', async () => {
     for (const suffix of ['', '/mcp']) {
